@@ -1,0 +1,8 @@
+.gcloudignore
+.git
+.env
+.env.*
+target/
+.idea/
+.vscode/
+#!include:.gitignore
