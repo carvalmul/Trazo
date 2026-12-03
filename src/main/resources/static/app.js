@@ -3,6 +3,7 @@
 
 const $ = id => document.getElementById(id);
 const avatars = ['🐸','🐱','🦊','🐼','🐙','👻','🐥','🐵'];
+
 const difficulties = {
     easy: 'Fácil',
     medium: 'Media',
@@ -46,12 +47,16 @@ const ctx = canvas.getContext('2d', {willReadFrequently: true});
 const replay = $('replayCanvas');
 const rc = replay.getContext('2d');
 
+// ==================================================
 // FUNCIONES GENERALES
+// ==================================================
 
 function el(tag, cls, text) {
     const e = document.createElement(tag);
+
     if (cls) e.className = cls;
     if (text !== undefined) e.textContent = text;
+
     return e;
 }
 
@@ -63,7 +68,9 @@ function show(id) {
     });
 
     S.screen = id;
+
     $('exit').hidden = ['welcome', 'home'].includes(id);
+
     window.scrollTo(0, 0);
 }
 
@@ -82,6 +89,7 @@ function send(type, extra = {}) {
     if (S.socket?.readyState !== WebSocket.OPEN) return false;
 
     S.socket.send(JSON.stringify({type, ...extra}));
+
     return true;
 }
 
@@ -89,7 +97,9 @@ function serverTime() {
     return Date.now() + S.offset;
 }
 
-// CONEXION WEBSOCKET
+// ==================================================
+// WEBSOCKET
+// ==================================================
 
 function connect() {
     clearTimeout(connectTimer);
@@ -157,12 +167,15 @@ function onMessage(m) {
             } catch {}
 
             $('hi').textContent = m.name;
+
             S.state = null;
 
             show('home');
+
             loadModel();
 
             send('model', {ready: !!S.model});
+
             break;
 
         case 'rooms':
@@ -186,6 +199,7 @@ function onMessage(m) {
         case 'restore':
             if (S.roundId === m.roundId) {
                 blank(ctx);
+
                 $('guessLog').replaceChildren();
 
                 m.events.forEach(e => {
@@ -208,6 +222,7 @@ function onMessage(m) {
 
             show('home');
             send('list');
+
             break;
 
         case 'history':
@@ -220,7 +235,9 @@ function onMessage(m) {
     }
 }
 
-// CARGAR INTELIGENCIA ARTIFICIAL
+// ==================================================
+// CARGA DE DOODLENET
+// ==================================================
 
 async function loadModel(force = false) {
     if (S.model) {
@@ -236,19 +253,19 @@ async function loadModel(force = false) {
     modelStatus();
 
     const attempt = ++modelAttempt;
+
     let timeout;
 
     try {
         if (!window.ml5) {
-            throw new Error(
-                'No se pudo cargar ml5.js desde el CDN'
-            );
+            throw new Error('No se pudo cargar ml5.js desde el CDN');
         }
 
         const task = ml5.imageClassifier('DoodleNet');
 
         const model = await Promise.race([
             task,
+
             new Promise((_, reject) => {
                 timeout = setTimeout(() => {
                     reject(new Error('Tiempo de carga agotado'));
@@ -281,6 +298,7 @@ async function loadModel(force = false) {
 
         if (attempt === modelAttempt) {
             S.loading = false;
+
             modelStatus();
 
             if (S.state?.phase === 'LOBBY') {
@@ -312,7 +330,9 @@ $('modelStatus').addEventListener('click', () => {
 
 $('retryModel').onclick = () => loadModel(true);
 
+// ==================================================
 // SALAS PUBLICAS
+// ==================================================
 
 function renderRooms(rooms) {
     const out = $('rooms');
@@ -323,6 +343,7 @@ function renderRooms(rooms) {
         out.append(
             el('p', '', 'No hay salas públicas. ¡Crea la primera!')
         );
+
         return;
     }
 
@@ -341,16 +362,16 @@ function renderRooms(rooms) {
 
         const b = el('button', 'small secondary', 'Unirme');
 
-        b.onclick = () => {
-            send('join', {code: r.code});
-        };
+        b.onclick = () => send('join', {code: r.code});
 
         row.append(info, b);
         out.append(row);
     });
 }
 
+// ==================================================
 // HISTORIAL
+// ==================================================
 
 function renderHistory(items) {
     const out = $('historyList');
@@ -368,6 +389,7 @@ function renderHistory(items) {
 
         d.append(
             el('strong', '', `${r.nombre} · ${r.puntos} pts`),
+
             el(
                 'span',
                 'sub',
@@ -379,10 +401,13 @@ function renderHistory(items) {
     });
 }
 
-// ESTADO DE LA PARTIDA
+// ==================================================
+// ESTADOS DE LA PARTIDA
+// ==================================================
 
 function renderState(m) {
     const old = S.state;
+
     S.state = m;
 
     if (m.phase === 'LOBBY') {
@@ -403,9 +428,11 @@ function renderState(m) {
             S.erase = false;
 
             tool(false);
+
             blank(ctx);
 
             $('guessText').textContent = '¡Enséñame tu dibujo!';
+
             $('guessLog').replaceChildren();
             $('confidence').textContent = '';
             $('bot').classList.remove('happy');
@@ -431,6 +458,7 @@ function renderState(m) {
         ) {
             S.clipKey = null;
             S.clipEvents = 0;
+
             blank(rc);
         }
 
@@ -450,7 +478,9 @@ function renderState(m) {
     }
 }
 
-// SALA DE ESPERA
+// ==================================================
+// LOBBY
+// ==================================================
 
 function renderLobby(m) {
     $('lobbyName').textContent = m.name;
@@ -472,14 +502,17 @@ function renderLobby(m) {
 
         card.append(
             el('div', 'avatar', p.avatar),
+
             el(
                 'strong',
                 '',
                 p.name + (p.id === S.identity.id ? ' (tú)' : '')
             ),
+
             el(
                 'span',
                 'sub',
+
                 p.connected
                     ? (
                         p.modelReady
@@ -541,9 +574,11 @@ function renderRace(m) {
         row.append(
             el('span', 'rank-avatar', p.avatar),
             el('div', '', p.name),
+
             el(
                 'span',
                 'sub',
+
                 p.done
                     ? '✓ Hecho'
                     : p.connected
@@ -556,11 +591,19 @@ function renderRace(m) {
     });
 }
 
-// LIENZO DE DIBUJO
+// ==================================================
+// LIENZO
+// ==================================================
 
 function blank(c) {
     c.fillStyle = '#fff';
-    c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+
+    c.fillRect(
+        0,
+        0,
+        c.canvas.width,
+        c.canvas.height
+    );
 }
 
 function paint(c, e) {
@@ -575,6 +618,7 @@ function paint(c, e) {
 
     c.strokeStyle = e.erase ? '#fff' : '#000';
     c.fillStyle = c.strokeStyle;
+
     c.lineWidth = e.width * w;
     c.lineCap = 'round';
     c.lineJoin = 'round';
@@ -712,6 +756,7 @@ function tool(erase) {
 }
 
 $('pen').onclick = () => tool(false);
+
 $('eraser').onclick = () => tool(true);
 
 $('clear').onclick = () => {
@@ -719,6 +764,7 @@ $('clear').onclick = () => {
         blank(ctx);
 
         S.ink.push({kind: 'clear'});
+
         S.dirty = false;
         S.version++;
         S.epoch++;
@@ -743,7 +789,7 @@ function flush() {
 }
 
 // ==================================================
-// NUEVO PROCESAMIENTO DE IMAGENES PARA DOODLENET
+// PREPARACION DE IMAGENES PARA DOODLENET
 // ==================================================
 
 const sample = document.createElement('canvas');
@@ -782,6 +828,7 @@ function prepare() {
             if (px[(y * w + x) * 4] < 180) {
                 minX = Math.min(minX, x);
                 minY = Math.min(minY, y);
+
                 maxX = Math.max(maxX, x);
                 maxY = Math.max(maxY, y);
 
@@ -799,7 +846,7 @@ function prepare() {
 
     const scale = 192 / Math.max(cw, ch);
 
-    // Crear fondo blanco y centrar el dibujo.
+    // Crear una imagen centrada con fondo blanco.
 
     oc.fillStyle = '#fff';
     oc.fillRect(0, 0, 224, 224);
@@ -819,13 +866,18 @@ function prepare() {
         ch * scale
     );
 
-    const hi = oc.getImageData(0, 0, 224, 224).data;
+    const hi = oc.getImageData(
+        0,
+        0,
+        224,
+        224
+    ).data;
 
     const out = sc.createImageData(28, 28);
 
     let ink = 0;
 
-    // Reducir la imagen conservando los trazos finos.
+    // Reducir el dibujo conservando los trazos finos.
 
     for (let y = 0; y < 28; y++) {
         for (let x = 0; x < 28; x++) {
@@ -865,10 +917,70 @@ function prepare() {
 }
 
 // ==================================================
-// NUEVA CLASIFICACION DE LA IA
+// RECONOCIMIENTO DE IMAGENES CORREGIDO
 // ==================================================
 
+// Intentar el metodo directo.
+// Si falla, utilizar la API original de ml5.
+
+let directDoodleNet = true;
+
+async function predictDoodleNet() {
+
+    if (directDoodleNet) {
+
+        let pixels;
+
+        try {
+            pixels = ml5.tf.browser.fromPixels(sample, 3);
+
+            const raw = await S.model.model.classify(
+                pixels,
+                3
+            );
+
+            const results = raw.map(r => ({
+                label: r.className ?? r.label,
+                confidence: r.probability ?? r.confidence
+            }));
+
+            if (
+                !results.length ||
+                !results.every(r =>
+                    typeof r.label === 'string' &&
+                    Number.isFinite(r.confidence)
+                )
+            ) {
+                throw new Error(
+                    'DoodleNet devolvió predicciones inválidas'
+                );
+            }
+
+            return results;
+
+        } catch (err) {
+
+            console.warn(
+                'DoodleNet directo: se usará la API original.',
+                err
+            );
+
+            directDoodleNet = false;
+
+        } finally {
+
+            if (pixels) pixels.dispose();
+
+        }
+    }
+
+    // Metodo original de ml5 que ya funcionaba.
+
+    return await S.model.classify(oversample, 3);
+}
+
 async function classify() {
+
     if (
         !canDraw() ||
         !S.model ||
@@ -877,21 +989,18 @@ async function classify() {
     ) return;
 
     S.dirty = false;
-
-    if (!prepare()) return;
-
-    flush();
-
     S.busy = true;
 
     const round = S.roundId;
     const epoch = S.epoch;
 
     try {
-        // Utilizar el clasificador interno de DoodleNet
-        // evitando la normalizacion adicional de ml5.
 
-        const raw = await S.model.model.classify(sample, 3);
+        if (!prepare()) return;
+
+        flush();
+
+        const results = await predictDoodleNet();
 
         if (
             !canDraw() ||
@@ -899,19 +1008,13 @@ async function classify() {
             epoch !== S.epoch
         ) return;
 
-        const results = raw.map(r => ({
-            label: r.className,
-            confidence: r.probability
-        }));
+        // Mostrar las tres predicciones en la consola.
 
-        // Mostrar las tres mejores predicciones en F12.
-
-        console.log(
-            'DoodleNet:',
+        console.table(
             results.map(r => ({
-                label: translateGuess(r.label),
+                palabra: translateGuess(r.label),
                 original: r.label,
-                confidence: Math.round(r.confidence * 100) + '%'
+                confianza: Math.round(r.confidence * 100) + '%'
             }))
         );
 
@@ -922,28 +1025,42 @@ async function classify() {
             typeof best.label === 'string' &&
             Number.isFinite(best.confidence)
         ) {
-            // Enviar la etiqueta original al backend.
 
             send('guess', {
                 roundId: round,
                 label: best.label,
                 confidence: best.confidence
             });
+
         }
 
     } catch (err) {
-        console.error(err);
 
-        $('guessText').textContent =
-            'La IA no ha podido leer el dibujo. Intenta otro trazo.';
+        console.error(
+            'Error al clasificar el dibujo:',
+            err
+        );
+
+        if (
+            round === S.roundId &&
+            epoch === S.epoch &&
+            canDraw()
+        ) {
+
+            $('guessText').textContent =
+                'La IA no ha podido leer el dibujo. Intenta otro trazo.';
+
+        }
 
     } finally {
+
         S.busy = false;
+
     }
 }
 
 // ==================================================
-// TRADUCCION DE LAS 345 CATEGORIAS DE DOODLENET
+// TRADUCCIONES DE DOODLENET
 // ==================================================
 
 const GUESS_ES = {
@@ -1302,17 +1419,20 @@ function translateGuess(label) {
         .trim()
         .replace(/_/g, ' ');
 
-    return Object.prototype.hasOwnProperty.call(GUESS_ES, key)
-        ? GUESS_ES[key]
-        : original;
+    return Object.prototype.hasOwnProperty.call(
+        GUESS_ES,
+        key
+    ) ? GUESS_ES[key] : original;
 }
-
-// Evitar repetir la misma palabra continuamente.
 
 function appendGuess(id, label) {
     const log = $(id);
 
-    if (log.firstElementChild?.textContent === label) return;
+    // No repetir la misma palabra constantemente.
+
+    if (
+        log.firstElementChild?.textContent === label
+    ) return;
 
     log.prepend(el('span', '', label));
 
@@ -1321,9 +1441,8 @@ function appendGuess(id, label) {
     }
 }
 
-// Mostrar las respuestas traducidas.
-
 function displayGuess(m, restore = false) {
+
     const label = translateGuess(m.label);
 
     $('guessText').textContent = m.hit
@@ -1342,16 +1461,25 @@ function displayGuess(m, restore = false) {
     }
 }
 
+// ==================================================
 // CRONOMETRO
+// ==================================================
 
 function updateClock() {
     if (S.screen !== 'draw' || !S.state) return;
 
     const m = S.state;
+
     const now = serverTime();
 
-    const remaining = Math.max(0, m.deadline - now);
-    const count = Math.ceil((m.start - now) / 1000);
+    const remaining = Math.max(
+        0,
+        m.deadline - now
+    );
+
+    const count = Math.ceil(
+        (m.start - now) / 1000
+    );
 
     $('clock').textContent =
         Math.ceil(
@@ -1376,6 +1504,7 @@ function updateClock() {
     );
 
     if (!overlay.hidden) {
+
         $('overlayTitle').textContent = m.done
             ? `¡+${m.earned} puntos!`
             : count > 0
@@ -1394,7 +1523,9 @@ function updateClock() {
     }
 }
 
-// REPETICIONES DE LOS DIBUJOS
+// ==================================================
+// REPETICIONES
+// ==================================================
 
 function drawReplay() {
     if (S.screen !== 'replay' || !S.state) return;
@@ -1418,7 +1549,11 @@ function drawReplay() {
 
     const c = clips[i];
 
-    const local = Math.max(0, elapsed - c.offset);
+    const local = Math.max(
+        0,
+        elapsed - c.offset
+    );
+
     const target = local * 4;
 
     if (S.clipKey !== c.id) {
@@ -1427,9 +1562,13 @@ function drawReplay() {
 
         blank(rc);
 
-        $('clipName').textContent = `${c.avatar} ${c.name}`;
+        $('clipName').textContent =
+            `${c.avatar} ${c.name}`;
+
         $('clipWord').textContent = c.word;
-        $('clipCount').textContent = `${i + 1} / ${clips.length}`;
+
+        $('clipCount').textContent =
+            `${i + 1} / ${clips.length}`;
 
         $('clipPoints').textContent = c.points
             ? `+${c.points} puntos`
@@ -1444,9 +1583,11 @@ function drawReplay() {
         S.clipEvents < c.events.length &&
         c.events[S.clipEvents].t <= target
     ) {
+
         const e = c.events[S.clipEvents++];
 
         if (e.kind === 'guess') {
+
             const label = translateGuess(e.label);
 
             $('replayGuess').textContent = e.hit
@@ -1456,7 +1597,9 @@ function drawReplay() {
             appendGuess('replayLog', label);
 
         } else {
+
             paint(rc, e);
+
         }
     }
 
@@ -1464,7 +1607,9 @@ function drawReplay() {
         `${Math.min(100, local / c.duration * 100)}%`;
 }
 
-// CLASIFICACION Y PODIO
+// ==================================================
+// CLASIFICACION
+// ==================================================
 
 function renderScores(m) {
     const final = m.phase === 'FINAL';
@@ -1497,6 +1642,7 @@ function renderScores(m) {
     let last = null;
 
     m.players.forEach((p, i) => {
+
         if (last !== p.points) rank = i + 1;
 
         last = p.points;
@@ -1510,6 +1656,7 @@ function renderScores(m) {
         const who = el('div');
 
         who.append(
+
             el(
                 'strong',
                 '',
@@ -1537,9 +1684,16 @@ function renderScores(m) {
                 'rank-number',
                 rank === 1 ? '👑' : `${rank}.`
             ),
+
             el('span', 'rank-avatar', p.avatar),
+
             who,
-            el('strong', 'rank-points', `${p.points} pts`)
+
+            el(
+                'strong',
+                'rank-points',
+                `${p.points} pts`
+            )
         );
 
         out.append(r);
@@ -1563,9 +1717,12 @@ function renderScores(m) {
         : `${m.players.filter(p => p.ready).length}/${m.players.length} listos`;
 }
 
+// ==================================================
 // SONIDOS
+// ==================================================
 
 function beep(freq = 720, duration = .16) {
+
     if (
         S.muted ||
         !audio ||
@@ -1573,10 +1730,12 @@ function beep(freq = 720, duration = .16) {
     ) return;
 
     try {
+
         const osc = audio.createOscillator();
         const gain = audio.createGain();
 
         osc.type = 'sine';
+
         osc.frequency.value = freq;
 
         gain.gain.setValueAtTime(
@@ -1590,16 +1749,20 @@ function beep(freq = 720, duration = .16) {
         );
 
         osc.connect(gain);
+
         gain.connect(audio.destination);
 
         osc.start();
+
         osc.stop(audio.currentTime + duration);
 
     } catch {}
 }
 
 function unlockAudio() {
+
     try {
+
         audio = audio || new (
             window.AudioContext ||
             window.webkitAudioContext
@@ -1610,9 +1773,12 @@ function unlockAudio() {
     } catch {}
 }
 
-// CONFETI Y CELEBRACIONES
+// ==================================================
+// CONFETI
+// ==================================================
 
 function celebrate() {
+
     beep(880, .3);
 
     if (
@@ -1620,9 +1786,11 @@ function celebrate() {
     ) return;
 
     for (let i = 0; i < 35; i++) {
+
         const c = el('div', 'confetti');
 
-        c.style.left = `${Math.random() * 100}%`;
+        c.style.left =
+            `${Math.random() * 100}%`;
 
         c.style.background = [
             '#ffda53',
@@ -1645,9 +1813,12 @@ function celebrate() {
     }
 }
 
+// ==================================================
 // BOTON DE SONIDO
+// ==================================================
 
 $('sound').onclick = () => {
+
     unlockAudio();
 
     S.muted = !S.muted;
@@ -1658,9 +1829,12 @@ $('sound').onclick = () => {
     beep();
 };
 
-// SELECCION DE AVATARES
+// ==================================================
+// AVATARES
+// ==================================================
 
 avatars.forEach(a => {
+
     const b = el(
         'button',
         a === S.avatar ? 'active' : '',
@@ -1672,21 +1846,30 @@ avatars.forEach(a => {
     b.setAttribute('aria-label', `Avatar ${a}`);
 
     b.onclick = () => {
+
         S.avatar = a;
 
         document.querySelectorAll(
             '#avatars button'
         ).forEach(x => {
-            x.classList.toggle('active', x === b);
+
+            x.classList.toggle(
+                'active',
+                x === b
+            );
+
         });
     };
 
     $('avatars').append(b);
 });
 
-// FORMULARIO DE INICIO DE SESION
+// ==================================================
+// INICIO DE SESION
+// ==================================================
 
 $('login').onsubmit = e => {
+
     e.preventDefault();
 
     unlockAudio();
@@ -1699,13 +1882,18 @@ $('login').onsubmit = e => {
         name,
         avatar: S.avatar
     })) {
+
         toast('Espera a que se conecte el servidor.');
+
     }
 };
 
+// ==================================================
 // CREAR PARTIDA
+// ==================================================
 
 $('create').onsubmit = e => {
+
     e.preventDefault();
 
     unlockAudio();
@@ -1724,9 +1912,12 @@ $('create').onsubmit = e => {
     });
 };
 
+// ==================================================
 // UNIRSE A UNA PARTIDA
+// ==================================================
 
 $('join').onsubmit = e => {
+
     e.preventDefault();
 
     unlockAudio();
@@ -1739,24 +1930,31 @@ $('join').onsubmit = e => {
     });
 };
 
+// ==================================================
 // BOTONES GENERALES
+// ==================================================
 
 $('refresh').onclick = () => send('list');
 
 $('history').onclick = () => send('history');
 
 $('copyCode').onclick = async () => {
+
     try {
+
         await navigator.clipboard.writeText(S.state.code);
 
         toast('Código copiado.');
 
     } catch {
+
         toast(`Código: ${S.state.code}`);
+
     }
 };
 
 $('ready').onclick = () => {
+
     const p = S.state?.players.find(
         p => p.id === S.identity.id
     );
@@ -1773,39 +1971,48 @@ $('continue').onclick = () => send('continue');
 $('back').onclick = () => send('leave');
 
 $('exit').onclick = () => {
+
     if (confirm('¿Salir de esta partida?')) {
         send('leave');
     }
 };
 
-// INICIAR JUEGO
+// ==================================================
+// INICIALIZACION
+// ==================================================
 
 blank(ctx);
+
 blank(rc);
 
 connect();
 
-// Sincronizar el reloj con el servidor.
+// Sincronizar la hora con el servidor.
 
 setInterval(() => {
+
     if (S.identity) {
         send('ping', {
             sent: Date.now()
         });
     }
+
 }, 5000);
 
-// Enviar los trazos al backend.
+// Enviar los dibujos al servidor.
 
 setInterval(flush, 90);
 
-// Analizar el dibujo cada 650 milisegundos.
+// Analizar el dibujo con DoodleNet.
 
 setInterval(classify, 650);
 
-// Actualizar cronometro y repeticiones.
+// Actualizar el cronometro y las repeticiones.
 
 setInterval(() => {
+
     updateClock();
+
     drawReplay();
+
 }, 50);
