@@ -8,7 +8,7 @@ public final class Rules {
     }
     public static String normalize(String s){return s.trim().toLowerCase(Locale.ROOT).replace('_',' ').replaceAll("\\s+"," ");}
     public static boolean correct(String target,String guess,double confidence){
-        return Double.isFinite(confidence) && confidence>=0.45 && confidence<=1 && normalize(target).equals(normalize(guess));
+        return Double.isFinite(confidence) && confidence>=0.30 && confidence<=1 && normalize(target).equals(normalize(guess));
     }
     public static int bound(int n,int min,int max){return Math.max(min,Math.min(max,n));}
 }

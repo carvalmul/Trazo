@@ -239,74 +239,49 @@ function onMessage(m) {
 // CARGA DE DOODLENET
 // ==================================================
 
-async function loadModel(force = false) {
+
+async function loadModel() {
+
     if (S.model) {
         send('model', {ready: true});
         return;
     }
 
-    if (S.loading && !force) return;
+    if (S.loading) return;
 
     S.loading = true;
     S.modelError = false;
 
     modelStatus();
 
-    const attempt = ++modelAttempt;
-
-    let timeout;
-
     try {
-        if (!window.ml5) {
-            throw new Error('No se pudo cargar ml5.js desde el CDN');
-        }
 
-        const task = ml5.imageClassifier('DoodleNet');
-
-        const model = await Promise.race([
-            task,
-
-            new Promise((_, reject) => {
-                timeout = setTimeout(() => {
-                    reject(new Error('Tiempo de carga agotado'));
-                }, 60000);
-            })
-        ]);
-
-        if (attempt !== modelAttempt) return;
-
-        S.model = model;
-        S.modelError = false;
+        S.model = await openClip();
 
         send('model', {ready: true});
 
-    } catch (err) {
-        if (attempt !== modelAttempt) return;
+    } catch (error) {
 
-        console.error(err);
+        console.error(error);
 
         S.modelError = true;
 
         send('model', {ready: false});
 
-        toast(
-            'No se pudo cargar DoodleNet. Comprueba Internet y vuelve a intentarlo.'
-        );
+        toast('Error cargando CLIP: ' + error.message);
 
     } finally {
-        clearTimeout(timeout);
 
-        if (attempt === modelAttempt) {
-            S.loading = false;
+        S.loading = false;
 
-            modelStatus();
+        modelStatus();
 
-            if (S.state?.phase === 'LOBBY') {
-                renderLobby(S.state);
-            }
+        if (S.state?.phase === 'LOBBY') {
+            renderLobby(S.state);
         }
     }
 }
+
 
 function modelStatus() {
     $('modelStatus').textContent = S.model
@@ -792,191 +767,205 @@ function flush() {
 // PREPARACION DE IMAGENES PARA DOODLENET
 // ==================================================
 
+
+// MOTOR DE INTELIGENCIA ARTIFICIAL CLIP
+
+function openClip() {
+
+    return new Promise((resolve, reject) => {
+
+        const worker = new Worker(
+            '/clip-worker.js',
+            {type: 'module'}
+        );
+
+        let pending = null;
+        let nextId = 0;
+        let broken = false;
+
+        const timeout = setTimeout(() => {
+            fail(new Error('Tiempo de carga agotado'));
+        }, 300000);
+
+        function fail(error) {
+
+            broken = true;
+
+            clearTimeout(timeout);
+
+            if (pending) {
+
+                clearTimeout(pending.timer);
+                pending.reject(error);
+
+                pending = null;
+            }
+
+            worker.terminate();
+
+            reject(error);
+        }
+
+        worker.onerror = e => {
+            fail(new Error(e.message || 'Error del worker'));
+        };
+
+        worker.onmessage = ({data: m}) => {
+
+            if (m.type === 'status') {
+
+                $('modelStatus').textContent = m.message;
+
+            }
+
+            if (m.type === 'error') {
+
+                const error = new Error(m.message);
+
+                if (pending && pending.id === m.id) {
+
+                    clearTimeout(pending.timer);
+
+                    pending.reject(error);
+
+                    pending = null;
+
+                } else if (m.id == null) {
+
+                    fail(error);
+
+                }
+
+                return;
+            }
+
+            if (m.type === 'ready') {
+
+                clearTimeout(timeout);
+
+                console.info(
+                    'CLIP preparado:',
+                    m.device,
+                    m.categories + ' categorías'
+                );
+
+                resolve({
+
+                    predict(image) {
+
+                        return new Promise((res, rej) => {
+
+                            if (broken || pending) {
+                                rej(new Error('CLIP no disponible'));
+                                return;
+                            }
+
+                            const id = ++nextId;
+
+                            const timer = setTimeout(() => {
+                                fail(new Error(
+                                    'CLIP no responde'
+                                ));
+                            }, 30000);
+
+                            pending = {
+                                id,
+                                resolve: res,
+                                reject: rej,
+                                timer
+                            };
+
+                            worker.postMessage({
+                                type: 'predict',
+                                id,
+                                pixels: image.data.buffer,
+                                width: image.width,
+                                height: image.height
+                            }, [image.data.buffer]);
+
+                        });
+                    }
+                });
+            }
+
+            if (
+                m.type === 'result' &&
+                pending?.id === m.id
+            ) {
+
+                const job = pending;
+                pending = null;
+
+                clearTimeout(job.timer);
+
+                job.resolve(m);
+            }
+        };
+
+        worker.postMessage({type: 'init'});
+    });
+}
+
+// Preparar el dibujo igual que en nuestra prueba de CLIP.
+
 const sample = document.createElement('canvas');
 
-sample.width = 28;
-sample.height = 28;
+sample.width = 224;
+sample.height = 224;
 
-const sc = sample.getContext('2d');
+const sc = sample.getContext('2d', {
+    willReadFrequently: true
+});
 
-const oversample = document.createElement('canvas');
+function prepareClip() {
 
-oversample.width = 224;
-oversample.height = 224;
-
-const oc = oversample.getContext(
-    '2d',
-    {willReadFrequently: true}
-);
-
-function prepare() {
     const w = canvas.width;
     const h = canvas.height;
 
-    const px = ctx.getImageData(0, 0, w, h).data;
+    const pixels = ctx.getImageData(0, 0, w, h).data;
 
     let minX = w;
     let minY = h;
     let maxX = -1;
     let maxY = -1;
-    let n = 0;
-
-    // Buscar los limites reales del dibujo.
+    let ink = 0;
 
     for (let y = 0; y < h; y++) {
+
         for (let x = 0; x < w; x++) {
-            if (px[(y * w + x) * 4] < 180) {
+
+            if (pixels[(y * w + x) * 4] < 180) {
+
                 minX = Math.min(minX, x);
                 minY = Math.min(minY, y);
 
                 maxX = Math.max(maxX, x);
                 maxY = Math.max(maxY, y);
 
-                n++;
+                ink++;
             }
         }
     }
 
-    // Evitar analizar dibujos vacios.
-
-    if (n < 40) return false;
+    if (ink < 40) return null;
 
     const cw = maxX - minX + 1;
     const ch = maxY - minY + 1;
+    const scale = 190 / Math.max(cw, ch);
 
-    const scale = 192 / Math.max(cw, ch);
+    sc.fillStyle = '#fff';
+    sc.fillRect(0, 0, 224, 224);
 
-    // Crear una imagen centrada con fondo blanco.
-
-    oc.fillStyle = '#fff';
-    oc.fillRect(0, 0, 224, 224);
-
-    oc.imageSmoothingEnabled = true;
-    oc.imageSmoothingQuality = 'high';
-
-    oc.drawImage(
+    sc.drawImage(
         canvas,
-        minX,
-        minY,
-        cw,
-        ch,
+        minX, minY, cw, ch,
         (224 - cw * scale) / 2,
         (224 - ch * scale) / 2,
         cw * scale,
         ch * scale
     );
 
-    const hi = oc.getImageData(
-        0,
-        0,
-        224,
-        224
-    ).data;
-
-    const out = sc.createImageData(28, 28);
-
-    let ink = 0;
-
-    // Reducir el dibujo conservando los trazos finos.
-
-    for (let y = 0; y < 28; y++) {
-        for (let x = 0; x < 28; x++) {
-
-            let coverage = 0;
-
-            for (let dy = 0; dy < 8; dy++) {
-                for (let dx = 0; dx < 8; dx++) {
-
-                    coverage += 255 -
-                        hi[
-                            (
-                                (y * 8 + dy) * 224 +
-                                x * 8 + dx
-                            ) * 4
-                        ];
-                }
-            }
-
-            const black = coverage / (64 * 255) >= 0.18;
-
-            if (black) ink++;
-
-            const v = black ? 0 : 255;
-            const i = (y * 28 + x) * 4;
-
-            out.data[i] = v;
-            out.data[i + 1] = v;
-            out.data[i + 2] = v;
-            out.data[i + 3] = 255;
-        }
-    }
-
-    sc.putImageData(out, 0, 0);
-
-    return ink >= 5;
-}
-
-// ==================================================
-// RECONOCIMIENTO DE IMAGENES CORREGIDO
-// ==================================================
-
-// Intentar el metodo directo.
-// Si falla, utilizar la API original de ml5.
-
-let directDoodleNet = true;
-
-async function predictDoodleNet() {
-
-    if (directDoodleNet) {
-
-        let pixels;
-
-        try {
-            pixels = ml5.tf.browser.fromPixels(sample, 3);
-
-            const raw = await S.model.model.classify(
-                pixels,
-                3
-            );
-
-            const results = raw.map(r => ({
-                label: r.className ?? r.label,
-                confidence: r.probability ?? r.confidence
-            }));
-
-            if (
-                !results.length ||
-                !results.every(r =>
-                    typeof r.label === 'string' &&
-                    Number.isFinite(r.confidence)
-                )
-            ) {
-                throw new Error(
-                    'DoodleNet devolvió predicciones inválidas'
-                );
-            }
-
-            return results;
-
-        } catch (err) {
-
-            console.warn(
-                'DoodleNet directo: se usará la API original.',
-                err
-            );
-
-            directDoodleNet = false;
-
-        } finally {
-
-            if (pixels) pixels.dispose();
-
-        }
-    }
-
-    // Metodo original de ml5 que ya funcionaba.
-
-    return await S.model.classify(oversample, 3);
+    return sc.getImageData(0, 0, 224, 224);
 }
 
 async function classify() {
@@ -996,11 +985,13 @@ async function classify() {
 
     try {
 
-        if (!prepare()) return;
+        const image = prepareClip();
+
+        if (!image) return;
 
         flush();
 
-        const results = await predictDoodleNet();
+        const result = await S.model.predict(image);
 
         if (
             !canDraw() ||
@@ -1008,21 +999,16 @@ async function classify() {
             epoch !== S.epoch
         ) return;
 
-        // Mostrar las tres predicciones en la consola.
-
-        console.table(
-            results.map(r => ({
-                palabra: translateGuess(r.label),
-                original: r.label,
-                confianza: Math.round(r.confidence * 100) + '%'
-            }))
+        console.log(
+            'CLIP: ' + Math.round(result.ms) + ' ms'
         );
 
-        const best = results[0];
+        console.table(result.results);
+
+        const best = result.results[0];
 
         if (
             best &&
-            typeof best.label === 'string' &&
             Number.isFinite(best.confidence)
         ) {
 
@@ -1034,34 +1020,22 @@ async function classify() {
 
         }
 
-    } catch (err) {
+    } catch (error) {
 
-        console.error(
-            'Error al clasificar el dibujo:',
-            err
-        );
+        console.error('Error CLIP:', error);
 
-        if (
-            round === S.roundId &&
-            epoch === S.epoch &&
-            canDraw()
-        ) {
+        if (canDraw() && round === S.roundId) {
 
             $('guessText').textContent =
-                'La IA no ha podido leer el dibujo. Intenta otro trazo.';
-
+                'Error de reconocimiento. Revisa la consola.';
         }
 
     } finally {
 
         S.busy = false;
-
     }
 }
 
-// ==================================================
-// TRADUCCIONES DE DOODLENET
-// ==================================================
 
 const GUESS_ES = {
     "aircraft carrier": "portaaviones",
@@ -1527,6 +1501,39 @@ function updateClock() {
 // REPETICIONES
 // ==================================================
 
+
+function arcadePop(element) {
+
+    if (
+        !element ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return;
+
+    element.animate([
+        {transform: 'scale(.85)', opacity: .6},
+        {transform: 'scale(1.08)', opacity: 1},
+        {transform: 'scale(1)', opacity: 1}
+    ], {
+        duration: 260,
+        easing: 'ease-out'
+    });
+}
+
+function arcadeFlash(element) {
+
+    if (
+        !element ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return;
+
+    element.animate([
+        {filter: 'brightness(1.5)', transform: 'scale(.97)'},
+        {filter: 'brightness(1)', transform: 'scale(1)'}
+    ], {
+        duration: 250
+    });
+}
+
 function drawReplay() {
     if (S.screen !== 'replay' || !S.state) return;
 
@@ -1554,10 +1561,15 @@ function drawReplay() {
         elapsed - c.offset
     );
 
-    const target = local * 4;
+    
+const target = local * 8;
+
 
     if (S.clipKey !== c.id) {
         S.clipKey = c.id;
+    arcadePop($('clipName'));
+    arcadeFlash(replay);
+    beep(640, .07);
         S.clipEvents = 0;
 
         blank(rc);
@@ -1595,6 +1607,12 @@ function drawReplay() {
                 : `¿${label}?`;
 
             appendGuess('replayLog', label);
+    arcadePop($('replayGuess'));
+    if (e.hit) {
+        celebrate();
+        arcadePop($('clipPoints'));
+        arcadeFlash(replay);
+    }
 
         } else {
 
@@ -2003,9 +2021,9 @@ setInterval(() => {
 
 setInterval(flush, 90);
 
-// Analizar el dibujo con DoodleNet.
+// Analizar el dibujo con CLIP.
 
-setInterval(classify, 650);
+setInterval(classify, 500);
 
 // Actualizar el cronometro y las repeticiones.
 
@@ -2015,4 +2033,4 @@ setInterval(() => {
 
     drawReplay();
 
-}, 50);
+}, 16);

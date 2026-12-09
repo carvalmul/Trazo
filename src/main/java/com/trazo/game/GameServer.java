@@ -170,10 +170,10 @@ public class GameServer extends TextWebSocketHandler {
     }
     private void finishRound(Room r,long now){
         long end=Math.min(now,r.deadline);store.round(r,end);
-        r.phase="REPLAY";r.replayStart=now+800;long cursor=0;var clips=new ArrayList<Map<String,Object>>();
+        r.phase="REPLAY";r.replayStart=now+500;long cursor=0;var clips=new ArrayList<Map<String,Object>>();
         for(Drawing d:r.drawings.values()){
             d.done=true;if(d.player.room==r)d.player.points+=d.points;
-            long last=d.events.isEmpty()?0:((Number)d.events.getLast().get("t")).longValue();long length=Math.max(2300,Math.min(17_000,last/4+1600));
+            long last=d.events.isEmpty()?0:((Number)d.events.getLast().get("t")).longValue();long length=Math.max(900,(last+7)/8+450);
             clips.add(data("id",d.player.id,"name",d.player.name,"avatar",d.player.avatar,"word",d.translation,"points",d.points,"hit",d.hit,"events",d.events,"offset",cursor,"duration",length));cursor+=length;
         }
         r.clips=clips;r.replayEnd=r.replayStart+cursor;broadcast(r);
